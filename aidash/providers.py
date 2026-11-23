@@ -619,8 +619,8 @@ def _grok_headers(ctx, token, user_id=None):
 def parse_grok_billing(data):
     """GET /billing?format=credits -> (windows, balances, notes).
 
-    xAI bills Grok (chat, Build, API...) from one shared credit pool per period; `productUsage`
-    is each product's share of it, not a separate allowance, so it goes in the notes."""
+    xAI bills Grok (chat, Build, API...) from one shared credit pool per period. What
+    `productUsage` percentages mean exactly isn't documented, so they're shown as notes only."""
     cfg = data.get("config") if isinstance(data, dict) else None
     if not isinstance(cfg, dict):
         raise net.UpstreamError("Grok billing response had no credit config", 200, str(data)[:200])
@@ -638,7 +638,7 @@ def parse_grok_billing(data):
         p = rec(p)
         u = num(p.get("usagePercent"))
         if p.get("product") and u is not None:
-            notes.append("%s: %.0f%% of the pool" % (str(p["product"]).replace("_", " ").strip().title(), u))
+            notes.append("%s: %.0f%% used" % (str(p["product"]).replace("_", " ").strip().title(), u))
     balances = []
     prepaid = rec(cfg.get("prepaidBalance"))
     if prepaid.get("val") is not None:

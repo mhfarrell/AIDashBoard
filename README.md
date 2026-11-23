@@ -15,7 +15,7 @@ cloud service, no proxy: the Pi talks to each provider itself and only serves yo
 | OpenRouter | API key → `/api/v1/key` + `/api/v1/credits` | Credit balance, day/week/month spend, top-ups |
 | Kimi (Moonshot API) | API key → `/v1/users/me/balance` | Balance; spend & top-ups derived from balance changes |
 | Kimi Code | API key → `api.kimi.com/coding/v1/usages` | 5-hour / 7-day plan windows |
-| Grok Build (SuperGrok) | Pi's own xAI device-code login → `cli-chat-proxy.grok.com/v1/billing` | Shared credit pool % used + reset, per-product share, prepaid credits |
+| Grok Build (SuperGrok) | Pi's own xAI device-code login → `cli-chat-proxy.grok.com/v1/billing` | Shared credit pool % used + reset, per-product usage %, prepaid credits |
 
 ## How the monthly tab is counted
 

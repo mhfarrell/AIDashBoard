@@ -420,7 +420,7 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(grok["account"], "pi@x.example")
         self.assertEqual([(w["label"], w["used_pct"], w["window_s"]) for w in grok["windows"]],
                          [("Weekly credits", 64.5, 7 * 86400)])
-        self.assertIn("Grok Build: 40% of the pool", grok["notes"])
+        self.assertIn("Grok Build: 40% used", grok["notes"])
         claude = [p for p in st["platforms"] if p["id"] == "claude"][0]
         self.assertEqual(claude["plan"], "Max 5x")
         self.assertEqual([w["used_pct"] for w in claude["windows"]][:2], [42.0, 61.5])
