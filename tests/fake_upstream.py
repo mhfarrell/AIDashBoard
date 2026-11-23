@@ -179,6 +179,39 @@ def routes(path, method, body, headers):
         }, {}
     if path == "/kimi/coding/v1/me":
         return 200, {"user_level_name": "Allegretto"}, {}
+    # ---------------- xAI auth (device code) + Grok Build proxy
+    if path == "/xai-auth/oauth2/device/code":
+        form = dict((k, v[0]) for k, v in parse_qs(body.decode()).items())
+        if not form.get("client_id") or "grok-cli:access" not in form.get("scope", ""):
+            return 400, {"error": "invalid_request"}, {}
+        STATE["grok_polls"] = 0
+        return 200, {"device_code": "grok-dev-1", "user_code": "WXYZ-9876", "verification_uri": "https://accounts.x.ai/oauth2/device",
+                     "verification_uri_complete": "https://accounts.x.ai/oauth2/device?user_code=WXYZ-9876",
+                     "expires_in": 1800, "interval": 1}, {}
+    if path == "/xai-auth/oauth2/token":
+        form = dict((k, v[0]) for k, v in parse_qs(body.decode()).items())
+        STATE["token_calls"].append(("grok", form.get("grant_type"), form.get("refresh_token") or form.get("device_code")))
+        if form.get("grant_type") == "urn:ietf:params:oauth:grant-type:device_code":
+            STATE["grok_polls"] = STATE.get("grok_polls", 0) + 1
+            if STATE["grok_polls"] < 2:
+                return 400, {"error": "authorization_pending"}, {}
+            return 200, {"access_token": _jwt({"email": "pi@x.example"}), "refresh_token": "grok-refresh-login",
+                         "expires_in": 21600, "token_type": "Bearer"}, {}
+        if form.get("refresh_token") != "grok-refresh-1":
+            return 400, {"error": "invalid_grant"}, {}
+        return 200, {"access_token": "grok-access-2", "refresh_token": "grok-refresh-2", "expires_in": 21600}, {}
+    if path in ("/grok-proxy/v1/user", "/grok-proxy/v1/billing"):
+        if headers.get("Authorization") != "Bearer grok-access-1" or headers.get("X-XAI-Token-Auth") != "xai-grok-cli":
+            return 401, {"error": "unauthenticated"}, {}
+        if path.endswith("/user"):
+            return 200, {"userId": "u-42", "subscriptionTier": "SUBSCRIPTION_TIER_SUPER_GROK"}, {}
+        if headers.get("x-userid") != "u-42":
+            return 403, {"error": "missing user"}, {}
+        return 200, {"config": {
+            "creditUsagePercent": 64.5,
+            "currentPeriod": {"type": "WEEKLY", "start": iso(NOW - 2 * 86400), "end": iso(NOW + 5 * 86400)},
+            "productUsage": [{"product": "GROK_BUILD", "usagePercent": 40}],
+        }}, {}
     # ---------------- Gemini
     if path.startswith("/gemini/v1beta/models"):
         if not headers.get("x-goog-api-key"):
@@ -257,6 +290,8 @@ def start():
         "https://api.kimi.com": base + "/kimi",
         "https://api.kimi.ai": base + "/kimi",
         "https://generativelanguage.googleapis.com": base + "/gemini",
+        "https://auth.x.ai": base + "/xai-auth",
+        "https://cli-chat-proxy.grok.com": base + "/grok-proxy",
         "https://github.com": base + "/github",
         "https://openai.com": base + "/openai-web",
         "https://blog.google": base + "/bloggoogle",

@@ -30,6 +30,7 @@ PLATFORMS = [
     ("openrouter", "OpenRouter", "key"),
     ("moonshot", "Kimi (Moonshot API)", "key"),
     ("kimi_code", "Kimi Code", "key"),
+    ("grok", "Grok Build", "oauth"),
 ]
 # Rows that only take manual entries (no API to poll).
 MANUAL_PLATFORMS = [("anthropic_api", "Anthropic API (console)"), ("other", "Other")]
@@ -596,6 +597,74 @@ def fetch_kimi_code(ctx):
     return _result(plan=plan, windows=windows)
 
 
+# ============================================================================ Grok Build (xAI)
+GROK_PROXY = "https://cli-chat-proxy.grok.com/v1"
+
+
+def _grok_headers(ctx, token, user_id=None):
+    h = {
+        "Authorization": "Bearer " + token,
+        "Accept": "application/json",
+        "User-Agent": ctx.ua("grok"),
+        "x-grok-client-version": ctx.ua("grok_version"),
+        "x-grok-client-identifier": "grok-shell",
+        "x-grok-client-mode": "headless",
+        "X-XAI-Token-Auth": "xai-grok-cli",
+    }
+    if user_id:
+        h["x-userid"] = user_id
+    return h
+
+
+def parse_grok_billing(data):
+    """GET /billing?format=credits -> (windows, balances, notes).
+
+    xAI bills Grok (chat, Build, API...) from one shared credit pool per period; `productUsage`
+    is each product's share of it, not a separate allowance, so it goes in the notes."""
+    cfg = data.get("config") if isinstance(data, dict) else None
+    if not isinstance(cfg, dict):
+        raise net.UpstreamError("Grok billing response had no credit config", 200, str(data)[:200])
+    period = rec(cfg.get("currentPeriod"))
+    start, end = parse_time(period.get("start")), parse_time(period.get("end"))
+    ws = int(end - start) if start and end and end > start else None
+    kind = (period.get("type") or "").lower()
+    label = "Weekly credits" if (ws and 6 * 86400 <= ws <= 8 * 86400) or "week" in kind else (
+        "Monthly credits" if (ws and ws >= 27 * 86400) or "month" in kind else "Credit pool")
+    # proto3/JSON omits zero values: a present config with no percent means 0% used.
+    pct = num(cfg.get("creditUsagePercent"), 0.0)
+    windows = [_window("grok_credits", label, pct, end, ws)]
+    notes = []
+    for p in cfg.get("productUsage") or []:
+        p = rec(p)
+        u = num(p.get("usagePercent"))
+        if p.get("product") and u is not None:
+            notes.append("%s: %.0f%% of the pool" % (str(p["product"]).replace("_", " ").strip().title(), u))
+    balances = []
+    prepaid = rec(cfg.get("prepaidBalance"))
+    if prepaid.get("val") is not None:
+        balances.append({"key": "credits", "label": "Prepaid credits", "amount": round(abs(num(prepaid["val"], 0.0)) / 100.0, 2),
+                         "currency": "USD"})
+    return windows, balances, notes
+
+
+def fetch_grok(ctx):
+    token, tinfo = ctx.oauth.access_token("grok")
+    cache = ctx.cache.setdefault("grok_user", {})
+    if now_ts() - cache.get("at", 0) > 6 * 3600:
+        try:
+            u = rec(net.get_json(GROK_PROXY + "/user?include=subscription", headers=_grok_headers(ctx, token)))
+            cache.update(at=now_ts(), user_id=u.get("userId"), tier=u.get("subscriptionTier"))
+        except net.UpstreamError as e:
+            if e.status in (401, 403):
+                raise
+            cache["at"] = now_ts() - 5 * 3600
+    data = net.get_json(GROK_PROXY + "/billing?format=credits", headers=_grok_headers(ctx, token, cache.get("user_id")))
+    windows, balances, notes = parse_grok_billing(data)
+    tier = (cache.get("tier") or "").strip()
+    plan = tier.replace("SUBSCRIPTION_TIER_", "").replace("_", " ").title() if tier else "Grok"
+    return _result(plan=plan, account=tinfo.get("account"), windows=windows, balances=balances, notes=notes)
+
+
 # ============================================================================ Gemini API key
 GEMINI_MODELS = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=50"
 
@@ -623,4 +692,5 @@ FETCHERS = {
     "moonshot": fetch_moonshot,
     "kimi_code": fetch_kimi_code,
     "gemini": fetch_gemini,
+    "grok": fetch_grok,
 }

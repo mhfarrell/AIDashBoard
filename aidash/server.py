@@ -137,7 +137,7 @@ class App(object):
             "config": cfg,
             "antigravity_client_secret_set": bool(secret_val),
             "secrets": dict((k, mask_secret(self.store.secret(k))) for k in SECRET_KEYS),
-            "oauth": dict((p, self.oauth.status(p)) for p in ("claude", "codex", "antigravity")),
+            "oauth": dict((p, self.oauth.status(p)) for p in oauth.OAUTH_PROVIDERS),
             "codex_device": self.oauth.codex_device_status(),
             "admin_required": bool(self.store.get("admin_password_sha256")),
             "platforms": [{"id": p[0], "name": p[1], "auth": p[2]} for p in PLATFORMS],
@@ -322,6 +322,11 @@ def make_handler(app):
                     return self._send(200, app.news.model_index())
                 if path == "/api/oauth/codex/device":
                     return self._send(200, app.oauth.codex_device_status())
+                if path == "/api/oauth/grok/device":
+                    st = app.oauth.grok_device_status()
+                    if st.get("state") == "done":
+                        app.poller.refresh_now("grok")
+                    return self._send(200, st)
                 if path == "/healthz":
                     return self._send(200, {"ok": True})
                 return self._static(path)
@@ -383,6 +388,10 @@ def make_handler(app):
                     return self._oauth(m.group(1), m.group(2), body)
                 if path == "/api/oauth/codex/device":
                     return self._send(200, app.oauth.start_codex_device())
+                if path == "/api/oauth/grok/device":
+                    return self._send(200, app.oauth.start_grok_device())
+                if path == "/api/oauth/grok/logout":
+                    return self._oauth("grok", "logout", body)
                 return self._send(404, {"error": "not found"})
             except oauth.AuthError as e:
                 return self._send(400, {"error": str(e)})

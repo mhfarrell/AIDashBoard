@@ -59,6 +59,7 @@ def main():
         "claude": {"access_token": "claude-access-1", "refresh_token": "claude-refresh-1", "expires_at": 0, "account": "you@example.com"},
         "codex": {"access_token": "x", "refresh_token": "r", "expires_at": time.time() + 86400, "account_id": "acct-123", "account": "you@example.com"},
         "antigravity": {"access_token": "x", "refresh_token": "r", "expires_at": time.time() + 86400, "account": "you@gmail.com"},
+        "grok": {"access_token": "grok-access-1", "refresh_token": "r", "expires_at": time.time() + 86400, "account": "you@x.com"},
     })
     history = History(os.path.join(tmp, "history.sqlite"))
     # fake 48h of snapshots so sparklines render
@@ -80,7 +81,8 @@ def main():
     poller._poll_fx()
     news.refresh_feeds()
     news.refresh_catalog()
-    for pid in ("claude", "codex", "antigravity", "gemini", "opencode", "openrouter", "moonshot", "kimi_code"):
+    from aidash.providers import PLATFORMS
+    for pid, _, _ in PLATFORMS:
         poller._poll(pid)
     # simulate a top-up + spend on OpenRouter and Moonshot since the first poll
     fake_upstream.STATE["openrouter_credits"] = {"total_credits": 30.0, "total_usage": 8.4}

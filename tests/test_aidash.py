@@ -17,6 +17,7 @@ sys.path.insert(0, HERE)
 
 import fake_upstream  # noqa: E402
 from aidash import costs, net, providers  # noqa: E402
+from aidash import oauth as oauth_mod  # noqa: E402
 from aidash.config import Store  # noqa: E402
 from aidash.db import History  # noqa: E402
 from aidash.fx import FX  # noqa: E402
@@ -101,6 +102,16 @@ class ParserTests(unittest.TestCase):
             "rate_limit": {"primary_window": {"used_percent": 5, "limit_window_seconds": 18000}},
             "additional_rate_limits": [{"limit_name": "Spark", "rate_limit": {"primary_window": {"used_percent": 50, "limit_window_seconds": 18000}}}]})
         self.assertEqual([w.get("pool") for w in cx], [None, "Spark"])
+
+    def test_grok_billing_parse(self):
+        # proto3-style omission: config present without a percent = 0% used, not an error
+        w, b, n = providers.parse_grok_billing({"config": {"currentPeriod": {"type": "MONTHLY"},
+                                                           "prepaidBalance": {"val": -1250}}})
+        self.assertEqual((w[0]["label"], w[0]["used_pct"]), ("Monthly credits", 0.0))
+        self.assertEqual(b, [{"key": "credits", "label": "Prepaid credits", "amount": 12.5, "currency": "USD"}])
+        # no config at all = unreadable, must not be shown as 0% used
+        with self.assertRaises(net.UpstreamError):
+            providers.parse_grok_billing({"error": "x"})
 
     def test_kimi_code_real_shape_with_monthly_code(self):
         # shape captured live from a Kimi Code Pro account (2026-11-18)
@@ -342,6 +353,8 @@ class EndToEnd(unittest.TestCase):
             "claude": {"access_token": "claude-access-1", "refresh_token": "claude-refresh-1", "expires_at": past},
             "codex": {"access_token": "codex-access", "refresh_token": "codex-r", "expires_at": time.time() + 3600, "account_id": "acct-123"},
             "antigravity": {"access_token": "ya29.test", "refresh_token": "g-r", "expires_at": time.time() + 3600},
+            "grok": {"access_token": "grok-access-1", "refresh_token": "grok-refresh-1", "expires_at": time.time() + 3600,
+                     "account": "pi@x.example"},
         })
         cls.store = store
         cls.history = History(os.path.join(cls.tmp, "history.sqlite"))
@@ -401,7 +414,13 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(st["currency"], "GBP")
         names = [p["id"] for p in st["platforms"]]
-        self.assertEqual(len(names), 8)
+        self.assertEqual(len(names), 9)
+        grok = [p for p in st["platforms"] if p["id"] == "grok"][0]
+        self.assertEqual(grok["plan"], "Super Grok")
+        self.assertEqual(grok["account"], "pi@x.example")
+        self.assertEqual([(w["label"], w["used_pct"], w["window_s"]) for w in grok["windows"]],
+                         [("Weekly credits", 64.5, 7 * 86400)])
+        self.assertIn("Grok Build: 40% of the pool", grok["notes"])
         claude = [p for p in st["platforms"] if p["id"] == "claude"][0]
         self.assertEqual(claude["plan"], "Max 5x")
         self.assertEqual([w["used_pct"] for w in claude["windows"]][:2], [42.0, 61.5])
@@ -714,6 +733,26 @@ class LoginFlows(unittest.TestCase):
         tok, t = self.oauth.force_refresh("antigravity")
         self.assertEqual(tok, "ya29.refreshed")
         self.assertEqual(t["refresh_token"], "1//google-refresh")  # Google omits it on refresh; keep ours
+
+    def test_grok_device_flow_and_refresh(self):
+        self.oauth.logout("grok")
+        d = self.oauth.start_grok_device()
+        self.assertEqual(d["user_code"], "WXYZ-9876")
+        self.assertTrue(d["verify_url"].startswith("https://accounts.x.ai/"))
+        deadline = time.time() + 20
+        while time.time() < deadline and self.oauth.grok_device_status()["state"] == "pending":
+            time.sleep(0.5)
+        self.assertEqual(self.oauth.grok_device_status()["state"], "done", self.oauth.grok_device_status())
+        t = self.oauth.tokens("grok")
+        self.assertEqual((t["account"], t["refresh_token"]), ("pi@x.example", "grok-refresh-login"))
+        # refresh rotates and persists
+        self.oauth._save_tokens("grok", dict(t, refresh_token="grok-refresh-1"))
+        tok, t2 = self.oauth.force_refresh("grok")
+        self.assertEqual((tok, t2["refresh_token"]), ("grok-access-2", "grok-refresh-2"))
+        # a rejected refresh token asks for a new login instead of failing forever
+        self.oauth._save_tokens("grok", dict(t2, refresh_token="stale"))
+        with self.assertRaises(oauth_mod.NeedsLogin):
+            self.oauth.force_refresh("grok")
 
     def test_merge_counters_keeps_larger_total(self):
         h = History(os.path.join(self.tmp, "merge.sqlite"))

@@ -15,6 +15,7 @@ cloud service, no proxy: the Pi talks to each provider itself and only serves yo
 | OpenRouter | API key → `/api/v1/key` + `/api/v1/credits` | Credit balance, day/week/month spend, top-ups |
 | Kimi (Moonshot API) | API key → `/v1/users/me/balance` | Balance; spend & top-ups derived from balance changes |
 | Kimi Code | API key → `api.kimi.com/coding/v1/usages` | 5-hour / 7-day plan windows |
+| Grok Build (SuperGrok) | Pi's own xAI device-code login → `cli-chat-proxy.grok.com/v1/billing` | Shared credit pool % used + reset, per-product share, prepaid credits |
 
 ## How the monthly tab is counted
 
@@ -102,6 +103,8 @@ optional, and platforms you skip just show "Not set up":
    * ChatGPT: *Use device code* (enter the code at auth.openai.com/codex/device — enable device-code
      login in ChatGPT → Settings → Security if it says disabled), or *Connect* and paste the
      `localhost:1455/...` URL your browser fails to open.
+   * Grok Build: *Connect* shows a code — enter it at accounts.x.ai/oauth2/device. Same public client
+     as the `grok` CLI.
    * Antigravity: Google's desktop-app sign-in needs the OAuth client ID + secret that ship inside the
      Antigravity app (public values, not your credentials) — enter them once under *Antigravity OAuth
      client*, then *Connect* and paste the `localhost:51121/...` URL. Without them, skip Antigravity —

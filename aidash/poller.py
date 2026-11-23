@@ -124,7 +124,7 @@ class Poller(object):
         self._next[key] = now_ts() + delay + random.uniform(0, min(20, delay * 0.1))
 
     def _configured(self, pid):
-        if pid in ("claude", "codex", "antigravity"):
+        if pid in oauth.OAUTH_PROVIDERS:
             st = self.oauth.status(pid)
             return st.get("connected"), ("Not connected - log in from Settings." if not st.get("connected") else None)
         secret = {"openrouter": "openrouter_api_key", "opencode": "opencode_api_key", "moonshot": "moonshot_api_key",
@@ -160,7 +160,7 @@ class Poller(object):
             retry_after = None
             if e.status == 429:
                 retry_after = num((e.headers or {}).get("Retry-After") or (e.headers or {}).get("retry-after"))
-            if e.status == 401 and pid in ("claude", "codex", "antigravity"):
+            if e.status == 401 and pid in oauth.OAUTH_PROVIDERS:
                 # Access token rejected early - force one refresh, then retry once.
                 try:
                     self.oauth.force_refresh(pid)

@@ -3,7 +3,7 @@
   "use strict";
 
   // Colour follows the platform (fixed slot per entity), never its rank.
-  var SLOT = { claude: 1, codex: 2, antigravity: 3, gemini: 4, opencode: 5, openrouter: 6, moonshot: 7, kimi_code: 8 };
+  var SLOT = { claude: 1, codex: 2, antigravity: 3, gemini: 4, opencode: 5, openrouter: 6, moonshot: 7, kimi_code: 8, grok: 9 };
   var DARK_INK_SLOTS = { 4: true }; // yellow needs dark text inside a fill (light mode)
   var REFRESH_MS = 30000;
 
@@ -831,7 +831,8 @@
   var OAUTH_INFO = {
     claude: ["Claude (Pro/Max)", "Creates a separate login for this dashboard (forced fresh sign-in) — check Claude Code and other tools are still signed in after the first connect."],
     codex: ["ChatGPT / Codex", "Creates a separate login for the Codex usage windows — check Codex CLI and other tools are still signed in afterwards."],
-    antigravity: ["Antigravity (Google)", "Google account used in Antigravity — quota windows per model family."]
+    antigravity: ["Antigravity (Google)", "Google account used in Antigravity — quota windows per model family."],
+    grok: ["Grok Build (xAI)", "Device-code login (like the grok CLI) — reads the shared SuperGrok credit pool and when it resets."]
   };
   function loadSettings() {
     return api("/api/settings").then(function (s) { S.settings = s; PLATFORM_OPTS = s.platforms; renderSettings(); })
@@ -841,12 +842,13 @@
     var s = S.settings, c = s.config, el = $("#settings");
     var html = '<div class="settings">';
     html += '<section class="card"><h2>Subscription logins</h2><p class="help">Each login belongs to this dashboard only. Tokens stay in <code>data/secrets.json</code> and are never sent to the browser.</p>';
-    ["claude", "codex", "antigravity"].forEach(function (p) {
+    ["claude", "codex", "antigravity", "grok"].forEach(function (p) {
       var o = s.oauth[p] || {}, info = OAUTH_INFO[p];
       var status = o.connected ? (o.needs_login ? '<span class="warnline">⚠ Login expired</span>' : "✓ Connected" + (o.account ? " — " + esc(o.account) : "")) : '<span class="muted">Not connected</span>';
       html += '<div class="form-row"><label>' + info[0] + "</label><div>" + status + '</div><div class="inline">' +
-        '<button class="btn small" data-oauth-start="' + p + '">' + (o.connected ? "Reconnect" : "Connect") + "</button>" +
-        (p === "codex" ? '<button class="btn small ghost" data-codex-device>Use device code</button>' : "") +
+        (p === "grok" ? '<button class="btn small" data-device="grok">' + (o.connected ? "Reconnect" : "Connect") + "</button>"
+          : '<button class="btn small" data-oauth-start="' + p + '">' + (o.connected ? "Reconnect" : "Connect") + "</button>") +
+        (p === "codex" ? '<button class="btn small ghost" data-device="codex">Use device code</button>' : "") +
         (o.connected ? '<button class="btn small ghost danger" data-oauth-logout="' + p + '">Disconnect</button>' : "") +
         '</div><div class="hint">' + info[1] + '</div><div class="oauth-box" id="ob-' + p + '" hidden></div></div>';
     });
@@ -953,20 +955,21 @@
         api("/api/oauth/" + b.getAttribute("data-oauth-logout") + "/logout", {}).then(function () { loadSettings(); refresh(); });
       });
     });
-    var dev = el.querySelector("[data-codex-device]");
-    if (dev) dev.addEventListener("click", function () {
-      var box = $("#ob-codex");
-      api("/api/oauth/codex/device", {}).then(function (r) {
-        box.hidden = false;
-        box.innerHTML = '<div>Open <a href="' + esc(r.verify_url) + '" target="_blank" rel="noopener noreferrer">' + esc(r.verify_url) + "</a> and enter:</div>" +
-          '<div class="code">' + esc(r.user_code) + '</div><div class="muted small" id="dev-status">Waiting for you to approve…</div>';
-        var poll = setInterval(function () {
-          api("/api/oauth/codex/device").then(function (d) {
-            if (d.state === "done") { clearInterval(poll); toast("ChatGPT connected"); loadSettings(); refresh(); }
-            else if (d.state === "error") { clearInterval(poll); var st = $("#dev-status"); if (st) st.textContent = "Failed: " + d.error; }
-          });
-        }, 4000);
-      }).catch(function (e) { box.hidden = false; box.innerHTML = '<div class="err">' + esc(e.message) + "</div>"; });
+    el.querySelectorAll("[data-device]").forEach(function (dev) {
+      dev.addEventListener("click", function () {
+        var p = dev.getAttribute("data-device"), box = $("#ob-" + p), name = OAUTH_INFO[p][0];
+        api("/api/oauth/" + p + "/device", {}).then(function (r) {
+          box.hidden = false;
+          box.innerHTML = '<div>Open <a href="' + esc(r.verify_url) + '" target="_blank" rel="noopener noreferrer">' + esc(r.verify_url) + "</a> and enter:</div>" +
+            '<div class="code">' + esc(r.user_code) + '</div><div class="muted small" id="dev-status-' + p + '">Waiting for you to approve…</div>';
+          var poll = setInterval(function () {
+            api("/api/oauth/" + p + "/device").then(function (d) {
+              if (d.state === "done") { clearInterval(poll); toast(name + " connected"); loadSettings(); refresh(); }
+              else if (d.state === "error") { clearInterval(poll); var st = $("#dev-status-" + p); if (st) st.textContent = "Failed: " + d.error; }
+            });
+          }, 4000);
+        }).catch(function (e) { box.hidden = false; box.innerHTML = '<div class="err">' + esc(e.message) + "</div>"; });
+      });
     });
     $("#ag-save").addEventListener("click", function () { saveSettings({ antigravity_client_id: $("#ag-cid").value, antigravity_client_secret: $("#ag-sec").value }); });
     el.querySelectorAll("[data-key-save]").forEach(function (b) {

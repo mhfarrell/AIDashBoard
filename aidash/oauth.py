@@ -11,6 +11,7 @@ Flows (headless-friendly):
   codex        Device code (enter a code at auth.openai.com/codex/device) or PKCE paste-back
                of the http://localhost:1455/... URL the browser fails to load.
   antigravity  Google installed-app PKCE; paste back the http://localhost:51121/... URL.
+  grok         xAI device code (RFC 8628): enter a code at accounts.x.ai/oauth2/device.
 """
 import base64
 import hashlib
@@ -53,7 +54,17 @@ GOOGLE = {
     ]),
     "userinfo_url": "https://www.googleapis.com/oauth2/v1/userinfo",
 }
+# Grok Build CLI (xAI) - the public device-flow client the official `grok` CLI uses.
+GROK = {
+    "client_id": "b1a00492-073a-47ea-816f-4c329264a828",
+    "device_code_url": "https://auth.x.ai/oauth2/device/code",
+    "token_url": "https://auth.x.ai/oauth2/token",
+    "scope": "openid profile email offline_access grok-cli:access api:access "
+             "conversations:read conversations:write workspaces:read workspaces:write",
+    "referrer": "grok-build",
+}
 
+OAUTH_PROVIDERS = ("claude", "codex", "antigravity", "grok")
 PENDING_TTL = 20 * 60
 
 
@@ -99,8 +110,9 @@ class OAuthManager(object):
     def __init__(self, store):
         self.store = store
         self._pending = {}  # provider -> dict(state, verifier, created, ...)
-        self._locks = {"claude": threading.Lock(), "codex": threading.Lock(), "antigravity": threading.Lock()}
+        self._locks = dict((p, threading.Lock()) for p in OAUTH_PROVIDERS)
         self._device = {}  # codex device-flow status for the UI
+        self._grok_device = {}
 
     def _hdr(self, provider):
         """Client identity for OAuth endpoints (auth.openai.com is behind Cloudflare)."""
@@ -109,6 +121,9 @@ class OAuthManager(object):
             return {"User-Agent": ua.get("claude_oauth") or ua.get("claude", "")}
         if provider == "codex":
             return {"User-Agent": ua.get("codex", ""), "originator": "codex_cli_rs"}
+        if provider == "grok":
+            return {"User-Agent": ua.get("grok", ""), "x-grok-client-version": ua.get("grok_version", ""),
+                    "x-grok-client-surface": "ui"}
         return {"User-Agent": ua.get("antigravity", "")}
 
     # ------------------------------------------------------------------ tokens
@@ -170,6 +185,10 @@ class OAuthManager(object):
                 resp = net.post_form(CODEX["token_url"], {
                     "grant_type": "refresh_token", "refresh_token": rt, "client_id": CODEX["client_id"],
                 }, headers=hdr)
+            elif provider == "grok":
+                resp = net.post_form(GROK["token_url"], {
+                    "grant_type": "refresh_token", "refresh_token": rt, "client_id": GROK["client_id"],
+                }, headers=hdr)
             else:
                 cid, secret = self._google_client()
                 resp = net.post_form(GOOGLE["token_url"], {
@@ -199,6 +218,10 @@ class OAuthManager(object):
             out["id_token"] = resp["id_token"]
             if provider == "codex":
                 out.update(self._codex_identity(resp["id_token"]))
+        if provider == "grok":
+            claims = dict(jwt_claims(out.get("access_token") or ""), **jwt_claims(out.get("id_token") or ""))
+            if claims.get("email"):
+                out["account"] = claims["email"]
         out["updated_at"] = now_ts()
         return out
 
@@ -349,6 +372,60 @@ class OAuthManager(object):
                 self._device.update(state="error", error=str(e))
             return
         self._device.update(state="error", error="Timed out waiting for authorization.")
+
+    # ------------------------------------------------------------------ grok (xAI device code)
+    def start_grok_device(self):
+        try:
+            resp = net.post_form(GROK["device_code_url"], {
+                "client_id": GROK["client_id"], "scope": GROK["scope"], "referrer": GROK["referrer"],
+            }, headers=self._hdr("grok"))
+        except net.UpstreamError as e:
+            raise AuthError("Could not start Grok login: %s" % e.short())
+        dev, user_code = resp.get("device_code"), resp.get("user_code")
+        verify = resp.get("verification_uri_complete") or resp.get("verification_uri")
+        if not dev or not user_code or not verify or not str(verify).startswith("https://"):
+            raise AuthError("Unexpected device-login response from xAI.")
+        interval = max(3, int(float(resp.get("interval") or 5)))
+        ttl = int(float(resp.get("expires_in") or 1800))
+        self._grok_device = {"state": "pending", "user_code": user_code, "verify_url": verify,
+                             "started": now_ts(), "error": None}
+        th = threading.Thread(target=self._poll_grok_device, args=(dev, interval, ttl), daemon=True)
+        th.start()
+        return dict(self._grok_device)
+
+    def grok_device_status(self):
+        return dict(self._grok_device) if self._grok_device else {"state": "idle"}
+
+    def _poll_grok_device(self, device_code, interval, ttl):
+        deadline = time.time() + min(ttl, 30 * 60)
+        while time.time() < deadline:
+            time.sleep(interval)
+            try:
+                resp = net.post_form(GROK["token_url"], {
+                    "client_id": GROK["client_id"], "device_code": device_code,
+                    "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+                }, headers=self._hdr("grok"))
+            except net.UpstreamError as e:
+                body = (e.body or "").lower()
+                if e.status is None or "authorization_pending" in body:
+                    continue
+                if "slow_down" in body:
+                    interval += 5
+                    continue
+                self._grok_device.update(state="error", error=("Login was declined." if "access_denied" in body
+                                                               else "Code expired - start again." if "expired" in body
+                                                               else e.short()))
+                return
+            if not resp.get("access_token"):
+                self._grok_device.update(state="error", error="xAI returned no access token.")
+                return
+            t = self._merge_token_response("grok", {}, resp)
+            t.setdefault("account", "Grok account")
+            with self._locks["grok"]:
+                self._save_tokens("grok", t)
+            self._grok_device.update(state="done", error=None)
+            return
+        self._grok_device.update(state="error", error="Timed out waiting for authorization.")
 
     # ------------------------------------------------------------------ antigravity (Google)
     def _google_client(self):
