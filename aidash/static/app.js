@@ -188,15 +188,13 @@
   function rowTotal(r) { return S.credits === "bought" ? r.subscription + r.topups : r.total; }
 
   function renderHero(st) {
-    var t = st.costs.totals, bought = S.credits === "bought";
+    var t = st.costs.totals;
     $("#hero-month").textContent = monthLabel(st.month);
-    $("#hero-total").textContent = money(bought ? t.total_cashflow : t.total);
-    $("#hero-sub").textContent = bought ? "Subscriptions + credits bought this month (cash out)." : "Subscriptions + credit actually spent this month, all platforms.";
+    $("#hero-total").textContent = money(t.total);
+    $("#hero-cash").textContent = money(t.total_cashflow);
     $("#t-subs").textContent = money(t.subscriptions);
-    $("#t-spend-label").textContent = bought ? "Credits bought" : "Credit spend";
-    $("#t-spend").textContent = money(bought ? t.topups : t.credit_spend);
-    $("#t-topups-label").innerHTML = (bought ? "Credit spend" : "Credits bought") + ' <span class="muted">(not in total)</span>';
-    $("#t-topups").textContent = money(bought ? t.credit_spend : t.topups);
+    $("#t-spend").textContent = money(t.credit_spend);
+    $("#t-topups").textContent = money(t.topups);
     var bal = 0, any = false;
     st.costs.rows.forEach(function (r) { if (r.balance_left != null) { bal += r.balance_left; any = true; } });
     $("#t-balance").textContent = any ? money(bal) : "—";

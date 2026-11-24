@@ -159,6 +159,10 @@ a.f-title:hover { text-decoration: underline; }
 .hero-top { display: flex; flex-direction: column; gap: 12px; }
 .eyebrow { font-size: 13px; font-weight: 550; color: var(--ink-2); }
 .hero-figure { font-size: 40px; font-weight: 750; letter-spacing: -0.03em; line-height: 1.05; margin: 4px 0; }
+.hero-pair { display: flex; flex-wrap: wrap; gap: 8px 32px; margin-top: 4px; }
+.hero-col { min-width: 0; flex: 1 1 140px; max-width: 280px; }
+.hero-col p { margin: 0; }
+.hero-label { font-size: 13px; font-weight: 600; color: var(--ink-2); margin-top: 4px; }
 .filters { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
 .filters::-webkit-scrollbar { display: none; }
 .ctl { display: inline-flex; flex-direction: column; gap: 2px; font-size: 11.5px; color: var(--muted); font-weight: 550; flex: 0 0 auto; }

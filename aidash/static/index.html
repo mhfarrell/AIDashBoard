@@ -36,20 +36,30 @@
     <div class="hero-top">
       <div>
         <h1 id="hero-title" class="eyebrow">Monthly tab · <span id="hero-month"></span></h1>
-        <div class="hero-figure" id="hero-total">—</div>
-        <p class="muted small" id="hero-sub"></p>
+        <div class="hero-pair">
+          <div class="hero-col">
+            <div class="hero-label">Used</div>
+            <div class="hero-figure" id="hero-total">—</div>
+            <p class="muted small">Subscriptions + credit used this month (incl. credit bought earlier)</p>
+          </div>
+          <div class="hero-col">
+            <div class="hero-label">Paid out</div>
+            <div class="hero-figure" id="hero-cash">—</div>
+            <p class="muted small">Subscriptions + credits bought this month</p>
+          </div>
+        </div>
       </div>
       <div class="filters" role="group" aria-label="Filters">
         <label class="ctl"><span>Month</span><select id="f-month"></select></label>
         <label class="ctl"><span>Currency</span><select id="f-currency"></select></label>
-        <label class="ctl" title="Used = credit actually spent this month. Bought = credits purchased (cash out)."><span>Credits</span>
-          <select id="f-credits"><option value="used">as used</option><option value="bought">as bought</option></select></label>
+        <label class="ctl" title="Which total the breakdown table and trend chart use: Used (credit spent) or Paid out (credits bought)."><span>Breakdown</span>
+          <select id="f-credits"><option value="used">by used</option><option value="bought">by paid out</option></select></label>
       </div>
     </div>
     <div class="tiles">
       <div class="tile"><div class="tile-label">Subscriptions</div><div class="tile-value" id="t-subs">—</div></div>
-      <div class="tile"><div class="tile-label" id="t-spend-label">Credit spend</div><div class="tile-value" id="t-spend">—</div></div>
-      <div class="tile"><div class="tile-label" id="t-topups-label">Credits bought</div><div class="tile-value" id="t-topups">—</div></div>
+      <div class="tile"><div class="tile-label">Credit used</div><div class="tile-value" id="t-spend">—</div></div>
+      <div class="tile"><div class="tile-label">Credits bought</div><div class="tile-value" id="t-topups">—</div></div>
       <div class="tile"><div class="tile-label">Credit left</div><div class="tile-value" id="t-balance">—</div></div>
     </div>
     <div class="avail" id="avail" aria-label="Platform availability" hidden></div>

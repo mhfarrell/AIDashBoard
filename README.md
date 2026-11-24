@@ -19,11 +19,14 @@ cloud service, no proxy: the Pi talks to each provider itself and only serves yo
 
 ## How the monthly tab is counted
 
-* **Total = subscriptions + credit spend.** Credit spend = OpenRouter credit used, Moonshot balance used,
-  Claude extra usage, and any manual "spend" entries (e.g. Gemini API billing).
-* **Credits bought** (top-ups, detected automatically when a balance goes *up*, or entered manually) and
-  **credit left** are shown in their own columns but **not added** — otherwise the same money would be
-  counted twice. Switch *Credits: as bought* in the top bar for a cash-out view (subscriptions + top-ups).
+* Two totals, side by side:
+  * **Used = subscriptions + credit spend** — credit consumed this month, even if it was bought in an
+    earlier month. Credit spend = OpenRouter credit used, Moonshot balance used, Claude extra usage, and
+    any manual "spend" entries (e.g. Gemini API billing).
+  * **Paid out = subscriptions + credits bought** this month (top-ups, detected automatically when a
+    balance goes *up*, or entered manually).
+* The two are never added together (that would count the same money twice). *Breakdown: by used / by
+  paid out* in the top bar picks which one the breakdown table and trend chart use.
 * Moonshot/OpenRouter spend tracked from balance changes starts when the Pi first sees the account; the
   first month is labelled "since <date>". OpenRouter falls back to the key's own calendar-month spend
   when that's larger.
