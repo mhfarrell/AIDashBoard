@@ -241,6 +241,13 @@ class CostTests(unittest.TestCase):
         self.assertEqual(costs.platform_status({"status": "stale"}, [], 10, self.NOW)["level"], "grey")
         # connected, but nothing reported (Gemini API key) -> usable
         self.assertEqual(costs.platform_status({"status": "ok", "data": {}}, [], None, self.NOW)["label"], "Active")
+        # Gemini key: a 1-token test call decides, not "the key exists"
+        tile = lambda s: {"status": "ok", "data": {"metrics": {"probe_state": s, "probe_detail": "x", "probe_next": self.NOW + 60}}}  # noqa: E731
+        self.assertEqual([costs.platform_status(tile(s), [], None, self.NOW)["level"] for s in ("ok", "payment", "rate_limited", "key", "unknown")],
+                         ["green", "red", "amber", "red", "grey"])
+        e = net.UpstreamError("HTTP 429", 429, '{"error":{"message":"Your prepayment credits are depleted"}}')
+        self.assertEqual(providers.classify_gemini_probe(e)[0], "payment")
+        self.assertEqual(providers.classify_gemini_probe(net.UpstreamError("HTTP 429", 429, "RESOURCE_EXHAUSTED"))[0], "rate_limited")
         # OpenRouter: lifetime credits window ignored, balance decides
         life = [{"key": "credits", "label": "Credits used (lifetime)", "used_pct": 99, "resets_at": None, "window_s": None}]
         self.assertEqual(costs.platform_status({"status": "ok"}, life, 0.0, self.NOW)["level"], "red")
@@ -441,6 +448,25 @@ class EndToEnd(unittest.TestCase):
         for blob in (raw, raw2):
             for secret in (b"claude-refresh-2", b"claude-access-2", b"test-openrouter_api_key", b"ya29.test"):
                 self.assertNotIn(secret, blob)
+
+    def test_035_gemini_test_call(self):
+        # first poll already made exactly one 1-token call, on the configured model
+        self.assertEqual(fake_upstream.STATE.get("gemini_probes"), ["gemini-3-flash-preview"])
+        row = [r for r in self.app.state()["costs"]["rows"] if r["platform"] == "gemini"][0]
+        self.assertEqual((row["status"]["level"], row["status"]["label"]), ("green", "Active"))
+        self.poller._poll("gemini")  # within 5 h: no new call
+        self.assertEqual(len(fake_upstream.STATE["gemini_probes"]), 1)
+        try:
+            fake_upstream.STATE["gemini_402"] = True
+            self.poller.ctx.cache["gemini_probe"]["at"] -= 5 * 3600 + 1
+            self.poller._poll("gemini")
+            row = [r for r in self.app.state()["costs"]["rows"] if r["platform"] == "gemini"][0]
+            self.assertEqual((row["status"]["level"], row["status"]["short"]), ("red", "payment required"))
+            self.assertEqual(self.poller.snapshot()["gemini"]["status"], "ok")  # key itself fine; tile not an error
+        finally:
+            fake_upstream.STATE["gemini_402"] = False
+            self.poller.ctx.cache["gemini_probe"]["at"] = 0
+            self.poller._poll("gemini")
 
     def test_04_topup_and_spend_tracking(self):
         fake_upstream.STATE["openrouter_credits"] = {"total_credits": 30.0, "total_usage": 6.5}  # +10 bought, +1.5 used

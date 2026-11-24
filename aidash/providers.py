@@ -16,6 +16,7 @@ Endpoints and response shapes are the ones the official CLIs/apps use for their 
 """
 import random
 import string
+import time
 
 from . import net
 from .util import clamp, num, parse_time, rec, now_ts
@@ -666,20 +667,80 @@ def fetch_grok(ctx):
 
 
 # ============================================================================ Gemini API key
-GEMINI_MODELS = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=50"
+GEMINI_MODELS = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000"
+
+
+GEMINI_GENERATE = "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent"
+GEMINI_PROBE_OK_EVERY = 5 * 3600     # a working key is re-tested every 5 h
+GEMINI_PROBE_FAIL_EVERY = 3600       # a failing one hourly (failed calls aren't billed), so a fix shows up soon
+
+
+def _gemini_probe_model(models, preferred):
+    """The configured model if the key can use it, else the cheapest-looking flash model."""
+    names = [str(m.get("name") or "").replace("models/", "") for m in models
+             if "generateContent" in (m.get("supportedGenerationMethods") or ["generateContent"])]
+    if preferred and (preferred in names or not names):
+        return preferred
+    for want in ("flash-lite", "flash"):
+        for n in names:
+            if want in n and "preview" not in n and "exp" not in n:
+                return n
+    return names[0] if names else preferred
+
+
+def classify_gemini_probe(err):
+    """UpstreamError from a test generateContent call -> (state, detail)."""
+    body = (err.body or "").lower()
+    if err.status == 402 or any(s in body for s in ("billing", "prepay", "credits are depleted", "payment")):
+        return "payment", "Google refused the test call: payment required (billing / prepaid credit) - HTTP %s" % err.status
+    if err.status == 429:
+        return "rate_limited", "Test call rate-limited (429) - quota for now is used up"
+    if err.status in (400, 401, 403) and ("api key" in body or "api_key" in body or "permission" in body):
+        return "key", "Key rejected by the test call - %s" % err.short()
+    if err.status is None:
+        return "unknown", "Test call didn't get through (network) - %s" % err
+    return "error", "Test call failed - %s" % err.short()
 
 
 def fetch_gemini(ctx):
     key = ctx.store.secret("gemini_api_key")
     if not key:
         raise net.UpstreamError("Add your Gemini API key in Settings (optional).")
-    data = net.get_json(GEMINI_MODELS, headers={"x-goog-api-key": key.strip()})
-    count = len(data.get("models") or [])
+    hdr = {"x-goog-api-key": key.strip()}
+    data = net.get_json(GEMINI_MODELS, headers=hdr)
+    models = [rec(m) for m in data.get("models") or []]
+    # Google has no usage/billing API for keys, so listing models only proves the key exists. A
+    # 1-token generateContent call proves requests actually go through (billing ok, not throttled).
+    probe = ctx.cache.setdefault("gemini_probe", {})
+    every = GEMINI_PROBE_OK_EVERY if probe.get("state") == "ok" else GEMINI_PROBE_FAIL_EVERY
+    if now_ts() - probe.get("at", 0) >= every:
+        preferred = (ctx.store.get("gemini_probe_model") or "").strip()
+        first, fallback = _gemini_probe_model(models, preferred), _gemini_probe_model(models, "")
+        for model in [first] + ([fallback] if fallback and fallback != first else []):
+            try:
+                net.post_json(GEMINI_GENERATE % model, {
+                    "contents": [{"role": "user", "parts": [{"text": "ping"}]}],
+                    "generationConfig": {"maxOutputTokens": 1},
+                }, headers=hdr, timeout=30)
+                probe.update(state="ok", detail="Test call to %s went through" % model)
+            except net.UpstreamError as e:
+                if e.status == 404:  # configured model retired: try the automatic pick once
+                    probe.update(state="error", detail="Test model %s not found" % model)
+                    continue
+                state, detail = classify_gemini_probe(e)
+                probe.update(state=state, detail=detail)
+            break
+        probe.update(at=now_ts(), model=model)
+    notes = []
+    if probe.get("at"):
+        notes.append("%s (%s)." % (probe["detail"], time.strftime("%d %b %H:%M", time.localtime(probe["at"]))))
+    notes.append("Google has no usage/spend API for keys: add Gemini API spend as a manual entry under Costs.")
     return _result(
         plan="API key",
-        metrics={"models_available": count},
-        notes=["Key valid - %d models available." % count,
-               "Google has no usage/spend API for keys: add Gemini API spend as a manual entry under Costs."],
+        metrics={"models_available": len(models), "probe_state": probe.get("state"), "probe_detail": probe.get("detail"),
+                 "probe_at": probe.get("at"), "probe_next": (probe.get("at") or now_ts()) + (
+                     GEMINI_PROBE_OK_EVERY if probe.get("state") == "ok" else GEMINI_PROBE_FAIL_EVERY)},
+        notes=notes,
     )
 
 

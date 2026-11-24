@@ -213,10 +213,19 @@ def routes(path, method, body, headers):
             "productUsage": [{"product": "GROK_BUILD", "usagePercent": 40}],
         }}, {}
     # ---------------- Gemini
+    if path.startswith("/gemini/v1beta/models/") and path.endswith(":generateContent"):
+        STATE.setdefault("gemini_probes", []).append(path.split("/")[-1].split(":")[0])
+        if STATE.get("gemini_402"):
+            return 402, {"error": {"code": 402, "message": "Your prepayment credits are depleted.", "status": "FAILED_PRECONDITION"}}, {}
+        if json.loads(body.decode() or "{}").get("generationConfig", {}).get("maxOutputTokens") != 1:
+            return 400, {"error": "probe must be 1 token"}, {}
+        return 200, {"candidates": [{"content": {"parts": [{"text": "p"}]}, "finishReason": "MAX_TOKENS"}]}, {}
     if path.startswith("/gemini/v1beta/models"):
         if not headers.get("x-goog-api-key"):
             return 403, {"error": "no key"}, {}
-        return 200, {"models": [{"name": "models/gemini-x"}, {"name": "models/gemini-y"}]}, {}
+        return 200, {"models": [{"name": "models/gemini-3-flash-preview", "supportedGenerationMethods": ["generateContent"]},
+                                {"name": "models/gemini-2.5-flash-lite", "supportedGenerationMethods": ["generateContent"]},
+                                {"name": "models/text-embedding-004", "supportedGenerationMethods": ["embedContent"]}]}, {}
     # ---------------- News sources
     if path.startswith("/github/") and path.endswith("/releases.atom"):
         repo = path[len("/github/"):-len("/releases.atom")]

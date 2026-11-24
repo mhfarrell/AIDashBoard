@@ -168,6 +168,24 @@ def credit_status(balance):
     return _st("green", "Active", "Credit available")
 
 
+def probe_status(metrics):
+    """Platforms with no usage API (Gemini keys) are judged by a periodic 1-token test call."""
+    state = metrics.get("probe_state")
+    if not state:
+        return None
+    detail = metrics.get("probe_detail") or ""
+    nxt = {"resets_at": metrics.get("probe_next"), "label": "Next test call"}
+    if state == "ok":
+        return _st("green", "Active", detail)
+    if state == "payment":
+        return _st("red", "Inactive", detail, short="payment required")
+    if state == "rate_limited":
+        return _st("amber", "Limited", detail, nxt, short="rate-limited")
+    if state == "key":
+        return _st("red", "Inactive", detail, short="key rejected")
+    return _st("grey", "Unknown", detail)
+
+
 def platform_status(tile, windows, balance, now):
     """One status per platform for the breakdown table, or None when there's nothing to say."""
     st = (tile or {}).get("status")
@@ -176,6 +194,9 @@ def platform_status(tile, windows, balance, now):
     if st != "ok":
         label = {"stale": "Stale", "relogin": "Log in again", "error": "Error"}.get(st, st.title())
         return _st("grey", label, (tile.get("error") or "Showing no live status") if st != "stale" else "Last refresh failed")
+    probe = probe_status(((tile.get("data") or {}).get("metrics") or {}))
+    if probe:
+        return probe
     lim = limit_status(windows, now)
     cred = credit_status(balance)
     periodic = any(w.get("window_s") for w in windows or [] if w.get("key") not in LIFETIME_WINDOWS)

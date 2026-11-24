@@ -56,6 +56,9 @@ DEFAULT_CONFIG = {
         "grok": True,
     },
     "moonshot_base_url": "https://api.moonshot.ai/v1",
+    # Model for the Gemini API key's 1-token test call (every 5 h). Use the one you actually call,
+    # so the test sees the same billing/quota; falls back to a cheap flash model if it's gone.
+    "gemini_probe_model": "gemini-3-flash-preview",
     # Public desktop-app OAuth client for Antigravity (Google). Not a personal secret,
     # but Google's installed-app flow needs both values. Fill in via Settings if blank.
     "antigravity_client_id": "",
