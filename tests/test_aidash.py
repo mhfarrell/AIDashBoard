@@ -181,6 +181,48 @@ class ParserTests(unittest.TestCase):
         finally:
             net.get_json = real
 
+    def test_claude_ultra_plan_and_no_5h_note(self):
+        # Live shapes 2026-11-26: Max 20x renamed Ultra; 5-hour limit gone, weekly only.
+        usage = {"five_hour": None, "limits": [{"kind": "weekly_all", "percent": 65,
+                                                "resets_at": "2026-11-29T14:00:00+00:00"}]}
+        profile = {"account": {"has_claude_max": True, "email": "a@example.test"},
+                   "organization": {"rate_limit_tier": "default_claude_max_20x", "plan_display_name": "Ultra"}}
+
+        def fake_get(url, headers=None, timeout=20):
+            return profile if url.endswith("/profile") else usage
+
+        class OAuth(object):
+            @staticmethod
+            def access_token(name): return "tok", {"account": "a@example.test"}
+
+        class Ctx(object):
+            cache = {}
+            oauth = OAuth
+
+            @staticmethod
+            def ua(n): return "claude-code/1.0"
+
+        real = net.get_json
+        net.get_json = fake_get
+        try:
+            r = providers.fetch_claude(Ctx)
+        finally:
+            net.get_json = real
+        self.assertEqual(r["plan"], "Ultra")
+        self.assertEqual([w["key"] for w in r["windows"]], ["weekly"])
+        self.assertIn(providers.CLAUDE_ULTRA_NOTE, r["notes"])
+        self.assertNotIn(providers.CLAUDE_NO_SESSION_NOTE, r["notes"])
+        # without plan_display_name the old tier mapping still works (and keeps the generic note)
+        profile["organization"].pop("plan_display_name")
+        Ctx.cache = {}
+        net.get_json = fake_get
+        try:
+            r = providers.fetch_claude(Ctx)
+        finally:
+            net.get_json = real
+        self.assertEqual(r["plan"], "Max 20x")
+        self.assertIn(providers.CLAUDE_NO_SESSION_NOTE, r["notes"])
+
     def test_extract_code(self):
         self.assertEqual(_extract_code("abc#xyz"), ("abc", "xyz"))
         self.assertEqual(_extract_code("http://localhost:1455/auth/callback?code=C1&state=S1"), ("C1", "S1"))

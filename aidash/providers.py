@@ -72,6 +72,8 @@ CLAUDE_USAGE = "https://api.anthropic.com/api/oauth/usage"
 CLAUDE_PROFILE = "https://api.anthropic.com/api/oauth/profile"
 
 _LEGACY_MODEL_NAMES = {"omelette": "designer"}
+CLAUDE_NO_SESSION_NOTE = "Anthropic isn't reporting a 5-hour limit for this account right now."
+CLAUDE_ULTRA_NOTE = "No 5-hour limit on Ultra: only the weekly limit applies."
 
 
 def _claude_plan_label(*cands):
@@ -81,6 +83,7 @@ def _claude_plan_label(*cands):
             pretty = {
                 "default_claude_max_20x": "Max 20x", "default_claude_max_5x": "Max 5x",
                 "claude_max": "Max", "claude_pro": "Pro", "max": "Max", "pro": "Pro",
+                "default_claude_ultra": "Ultra", "claude_ultra": "Ultra", "ultra": "Ultra",
             }
             return pretty.get(s.lower(), s.replace("_", " "))
     return None
@@ -132,8 +135,9 @@ def parse_claude_usage(data):
     metrics, notes, balances = {}, [], []
     if no_session:
         # five_hour: null with no session limit. Seen 2026-11-26 during heavy use, with claude.ai
-        # showing no 5-hour usage either, so it isn't an idle window: say so instead of drawing 0%.
-        notes.append("Anthropic isn't reporting a 5-hour limit for this account right now.")
+        # showing no 5-hour usage either: Anthropic dropped the 5-hour limit for verified Ultra
+        # accounts (Max 20x was renamed Ultra on 2026-10-30). fetch_claude words it for Ultra.
+        notes.append(CLAUDE_NO_SESSION_NOTE)
     extra = rec(data.get("extra_usage"))
     spend = rec(data.get("spend"))
     used_m = rec(spend.get("used"))
@@ -193,14 +197,19 @@ def fetch_claude(ctx):
             acct, org = rec(prof.get("account")), rec(prof.get("organization"))
             label = None
             if acct.get("has_claude_max"):
-                label = _claude_plan_label(org.get("rate_limit_tier")) or "Max"
+                # plan_display_name is Anthropic's own name ("Ultra" since Max 20x was renamed);
+                # rate_limit_tier still says default_claude_max_20x.
+                label = _claude_plan_label(org.get("plan_display_name"), org.get("rate_limit_tier")) or "Max"
             elif acct.get("has_claude_pro"):
                 label = "Pro"
             cache.update(at=now_ts(), plan=label, email=acct.get("email") or acct.get("email_address"))
         except net.UpstreamError:
             cache["at"] = now_ts() - 5 * 3600  # retry in ~1h
+    plan = plan or cache.get("plan")
+    if "ultra" in str(plan or "").lower():
+        notes = [CLAUDE_ULTRA_NOTE if n == CLAUDE_NO_SESSION_NOTE else n for n in notes]
     return _result(
-        plan=plan or cache.get("plan"),
+        plan=plan,
         account=cache.get("email") or tinfo.get("account"),
         windows=windows, metrics=metrics, notes=notes, balances=balances,
     )
