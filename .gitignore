@@ -7,3 +7,6 @@ secrets.json
 
 # personal helper scripts (not published)
 local/
+
+# agent worktrees
+.claude/worktrees/
