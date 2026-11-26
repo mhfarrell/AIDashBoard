@@ -89,9 +89,33 @@ class ParserTests(unittest.TestCase):
         ag = providers.parse_ag_summary({"quotaSummary": {"groups": [{"displayName": "Gemini Models", "buckets": [
             {"window": "weekly", "remaining": {"remainingFraction": 0.25, "resetTime": "2026-11-20T00:00:00Z"}},
             {"window": "5h", "remaining": {"remainingFraction": 1.0}}]}]}})
-        self.assertEqual(len(ag), 1)  # unlimited (no reset, full) bucket is skipped
+        self.assertEqual(len(ag), 2)
         self.assertEqual(ag[0]["used_pct"], 75.0)
         self.assertEqual(ag[0]["pool"], "Gemini Models")
+        # full with no reset time = not started yet: shown at 0%, not dropped
+        self.assertEqual((ag[1]["used_pct"], ag[1]["resets_at"], ag[1].get("idle")), (0.0, None, True))
+
+    def test_unstarted_windows_stay_visible(self):
+        # Live shapes from 2026-11-26: no 5-hour session running; Antigravity Claude pool unused.
+        cl, _, _, _ = providers.parse_claude_usage({
+            "five_hour": None,
+            "seven_day": {"utilization": 62.0, "resets_at": "2026-11-29T13:59:59.510792+00:00"},
+            "limits": [
+                {"kind": "weekly_all", "percent": 62, "resets_at": "2026-11-29T13:59:59.510792+00:00", "scope": None},
+                {"kind": "weekly_scoped", "percent": 0, "resets_at": "2026-11-29T14:00:00+00:00",
+                 "scope": {"model": {"id": None, "display_name": "Fable"}}, "is_active": False}]})
+        self.assertEqual([w["key"] for w in cl], ["session", "weekly", "weekly_Fable"])
+        self.assertEqual((cl[0]["label"], cl[0]["used_pct"], cl[0].get("idle")), ("5-hour session", 0.0, True))
+        self.assertFalse(cl[1].get("idle"))
+        # an account whose answer has no five_hour key at all gets no invented window
+        cl2, _, _, _ = providers.parse_claude_usage({"limits": [{"kind": "weekly_all", "percent": 5}]})
+        self.assertEqual([w["key"] for w in cl2], ["weekly"])
+        ag = providers.parse_ag_summary({"groups": [{"displayName": "Claude and GPT models", "buckets": [
+            {"bucketId": "3p-weekly", "displayName": "Weekly Limit Remaining", "window": "weekly", "remainingFraction": 1},
+            {"bucketId": "3p-5h", "displayName": "Five Hour Limit Remaining", "window": "5h", "remainingFraction": 1}]}]})
+        self.assertEqual([(w["label"], w["used_pct"], w.get("idle")) for w in ag],
+                         [("Claude and GPT models · Weekly", 0.0, True), ("Claude and GPT models · 5-hour", 0.0, True)])
+        self.assertEqual(ag[0]["pool"], "Claude and GPT models")
 
     def test_parsers_tag_model_pools(self):
         cl, _, _, _ = providers.parse_claude_usage({"limits": [

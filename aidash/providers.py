@@ -53,6 +53,14 @@ def _window(key, label, used_pct, resets_at=None, window_s=None):
     }
 
 
+def _idle_window(key, label, window_s):
+    """A window the provider tracks but hasn't started (nothing used yet, so no reset time).
+    Shown as 0% "not started" instead of disappearing until the first request."""
+    w = _window(key, label, 0.0, None, window_s)
+    w["idle"] = True
+    return w
+
+
 def _result(**kw):
     out = {"plan": None, "account": None, "windows": [], "balances": [], "metrics": {}, "notes": []}
     out.update(kw)
@@ -108,6 +116,9 @@ def parse_claude_usage(data):
     if "session" not in seen and isinstance(data.get("five_hour"), dict):
         w = data["five_hour"]
         windows.append(_window("session", "5-hour session", w.get("utilization"), w.get("resets_at"), FIVE_H))
+    elif "session" not in seen and "five_hour" in data and data["five_hour"] is None:
+        # Anthropic answers five_hour: null (and no session limit) while no 5-hour session is running.
+        windows.insert(0, _idle_window("session", "5-hour session", FIVE_H))
     if "weekly" not in seen and isinstance(data.get("seven_day"), dict):
         w = data["seven_day"]
         windows.append(_window("weekly", "Weekly (all models)", w.get("utilization"), w.get("resets_at"), WEEK))
@@ -327,12 +338,16 @@ def parse_ag_summary(data):
             if frac is None or frac < 0:
                 continue
             reset = remaining.get("resetTime") or b.get("resetTime")
-            if not reset and frac >= 1:
-                continue  # unlimited bucket
             used = (1 - clamp(frac, 0.0, 1.0)) * 100
             label = "%s · %s" % (gname, "5-hour" if wn == "session" else "Weekly")
             key = "%s_%s" % (gname.lower().replace(" ", "_"), wn)
-            w = _window(key, label, used, reset, FIVE_H if wn == "session" else WEEK)
+            ws = FIVE_H if wn == "session" else WEEK
+            if not reset and frac >= 1:
+                # Full with no reset time = this window hasn't started yet (nothing used since the
+                # last reset), not an unlimited bucket. Seen live 2026-11-26 on "Claude and GPT models".
+                w = _idle_window(key, label, ws)
+            else:
+                w = _window(key, label, used, reset, ws)
             w["pool"] = gname  # model groups are independent allowances
             windows.append(w)
     return windows

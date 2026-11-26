@@ -486,7 +486,7 @@
           '<div class="meter-bar" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + w.used_pct + '" aria-label="' + esc(w.label) + '">' +
           '<div class="fill" style="width:' + Math.min(100, w.used_pct) + '%"></div>' +
           (proj != null && w.window_s ? '<div class="pace" style="left:calc(' + Math.min(100, Math.max(0, 100 * (Date.now() / 1000 - w.started_at) / w.window_s)) + '% - 1px)" title="Time elapsed in this window"></div>' : "") +
-          "</div>" + '<div class="meter-foot"><span>' + esc(until(w.resets_at)) + "</span>" + paceTxt + "</div></div>";
+          "</div>" + '<div class="meter-foot"><span>' + esc(until(w.resets_at) || (w.idle ? "not started" : "")) + "</span>" + paceTxt + "</div></div>";
       });
       if (p.balances.length) {
         html += '<div class="balances">' + p.balances.map(function (b) {
