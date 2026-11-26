@@ -24,7 +24,9 @@ MANUAL_KINDS = {
 # Used only when a subscription's amount is left at 0 ("auto"); any amount you type wins.
 # GBP = UK prices incl. VAT. Edit here if prices change.
 LIST_PRICES = {
-    "claude": {"pro": {"USD": 20, "GBP": 18}, "max 5x": {"USD": 100, "GBP": 90}, "max 20x": {"USD": 200, "GBP": 180}},
+    # Ultra is Max 20x renamed (2026-10-30), same price; "max 20x" stays for older readings.
+    "claude": {"pro": {"USD": 20, "GBP": 18}, "max 5x": {"USD": 100, "GBP": 90}, "max 20x": {"USD": 200, "GBP": 180},
+               "ultra": {"USD": 200, "GBP": 180}},
     "codex": {"plus": {"USD": 20, "GBP": 20}, "pro": {"USD": 200, "GBP": 200}},
 }
 

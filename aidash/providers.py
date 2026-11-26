@@ -206,8 +206,15 @@ def fetch_claude(ctx):
         except net.UpstreamError:
             cache["at"] = now_ts() - 5 * 3600  # retry in ~1h
     plan = plan or cache.get("plan")
-    if "ultra" in str(plan or "").lower():
-        notes = [CLAUDE_ULTRA_NOTE if n == CLAUDE_NO_SESSION_NOTE else n for n in notes]
+    if CLAUDE_NO_SESSION_NOTE in notes and plan:
+        notes = [n for n in notes if n != CLAUDE_NO_SESSION_NOTE]
+        if "ultra" in plan.lower():
+            # Verified Ultra accounts have no 5-hour limit, only the weekly one.
+            notes.insert(0, CLAUDE_ULTRA_NOTE)
+        else:
+            # Pro and Max still have a 5-hour limit: five_hour null there means no session has
+            # started yet, so show the meter at 0% "not started" instead of hiding it.
+            windows.insert(0, _idle_window("session", "5-hour session", FIVE_H))
     return _result(
         plan=plan,
         account=cache.get("email") or tinfo.get("account"),

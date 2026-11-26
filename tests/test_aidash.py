@@ -212,16 +212,55 @@ class ParserTests(unittest.TestCase):
         self.assertEqual([w["key"] for w in r["windows"]], ["weekly"])
         self.assertIn(providers.CLAUDE_ULTRA_NOTE, r["notes"])
         self.assertNotIn(providers.CLAUDE_NO_SESSION_NOTE, r["notes"])
-        # without plan_display_name the old tier mapping still works (and keeps the generic note)
-        profile["organization"].pop("plan_display_name")
+        # Dropping back to a lower tier (which still has a 5-hour limit): five_hour null means no
+        # session yet, so the meter shows at 0% "not started" and no note.
+        for display, tier, want in ((None, "default_claude_max_20x", "Max 20x"),
+                                    ("Max", "default_claude_max_5x", "Max"),
+                                    (None, "default_claude_max_5x", "Max 5x")):
+            profile["organization"] = {"rate_limit_tier": tier}
+            if display:
+                profile["organization"]["plan_display_name"] = display
+            Ctx.cache = {}
+            net.get_json = fake_get
+            try:
+                r = providers.fetch_claude(Ctx)
+            finally:
+                net.get_json = real
+            self.assertEqual(r["plan"], want)
+            self.assertEqual([(w["key"], w["used_pct"], w.get("idle")) for w in r["windows"]],
+                             [("session", 0.0, True), ("weekly", 65.0, None)])
+            self.assertFalse(any("5-hour" in n for n in r["notes"]))
+        # a real 5-hour reading on a lower tier is shown as it is
+        usage["five_hour"] = {"utilization": 30, "resets_at": "2026-11-26T18:00:00Z"}
         Ctx.cache = {}
         net.get_json = fake_get
         try:
             r = providers.fetch_claude(Ctx)
         finally:
             net.get_json = real
-        self.assertEqual(r["plan"], "Max 20x")
+        self.assertEqual([(w["key"], w["used_pct"]) for w in r["windows"]], [("weekly", 65.0), ("session", 30.0)])
+        # Pro, with the profile unreachable: plan unknown -> the general note, no made-up window
+        usage["five_hour"] = None
+
+        def no_profile(url, headers=None, timeout=20):
+            if url.endswith("/profile"):
+                raise net.UpstreamError("HTTP 500", 500, "")
+            return usage
+
+        Ctx.cache = {}
+        net.get_json = no_profile
+        try:
+            r = providers.fetch_claude(Ctx)
+        finally:
+            net.get_json = real
+        self.assertIsNone(r["plan"])
+        self.assertEqual([w["key"] for w in r["windows"]], ["weekly"])
         self.assertIn(providers.CLAUDE_NO_SESSION_NOTE, r["notes"])
+
+    def test_claude_ultra_list_price(self):
+        self.assertEqual(costs.list_price("claude", "Ultra", "GBP"), (180.0, "GBP"))
+        self.assertEqual(costs.list_price("claude", "Ultra", "USD"), (200.0, "USD"))
+        self.assertEqual(costs.list_price("claude", "Max 20x", "GBP"), (180.0, "GBP"))
 
     def test_extract_code(self):
         self.assertEqual(_extract_code("abc#xyz"), ("abc", "xyz"))
