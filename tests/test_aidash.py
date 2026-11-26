@@ -96,20 +96,22 @@ class ParserTests(unittest.TestCase):
         self.assertEqual((ag[1]["used_pct"], ag[1]["resets_at"], ag[1].get("idle")), (0.0, None, True))
 
     def test_unstarted_windows_stay_visible(self):
-        # Live shapes from 2026-11-26: no 5-hour session running; Antigravity Claude pool unused.
-        cl, _, _, _ = providers.parse_claude_usage({
+        # Live shapes from 2026-11-26: Anthropic reports no 5-hour window (even mid-use, and claude.ai
+        # shows none); Antigravity's Claude pool is unused.
+        cl, _, notes, _ = providers.parse_claude_usage({
             "five_hour": None,
             "seven_day": {"utilization": 62.0, "resets_at": "2026-11-29T13:59:59.510792+00:00"},
             "limits": [
                 {"kind": "weekly_all", "percent": 62, "resets_at": "2026-11-29T13:59:59.510792+00:00", "scope": None},
                 {"kind": "weekly_scoped", "percent": 0, "resets_at": "2026-11-29T14:00:00+00:00",
                  "scope": {"model": {"id": None, "display_name": "Fable"}}, "is_active": False}]})
-        self.assertEqual([w["key"] for w in cl], ["session", "weekly", "weekly_Fable"])
-        self.assertEqual((cl[0]["label"], cl[0]["used_pct"], cl[0].get("idle")), ("5-hour session", 0.0, True))
-        self.assertFalse(cl[1].get("idle"))
-        # an account whose answer has no five_hour key at all gets no invented window
-        cl2, _, _, _ = providers.parse_claude_usage({"limits": [{"kind": "weekly_all", "percent": 5}]})
+        # no made-up 0% session window, but a note saying Anthropic reports none
+        self.assertEqual([w["key"] for w in cl], ["weekly", "weekly_Fable"])
+        self.assertTrue(any("isn't reporting a 5-hour limit" in n for n in notes))
+        # no five_hour key at all: no note either
+        cl2, _, notes2, _ = providers.parse_claude_usage({"limits": [{"kind": "weekly_all", "percent": 5}]})
         self.assertEqual([w["key"] for w in cl2], ["weekly"])
+        self.assertFalse(any("5-hour" in n for n in notes2))
         ag = providers.parse_ag_summary({"groups": [{"displayName": "Claude and GPT models", "buckets": [
             {"bucketId": "3p-weekly", "displayName": "Weekly Limit Remaining", "window": "weekly", "remainingFraction": 1},
             {"bucketId": "3p-5h", "displayName": "Five Hour Limit Remaining", "window": "5h", "remainingFraction": 1}]}]})

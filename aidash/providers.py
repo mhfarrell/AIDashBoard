@@ -116,9 +116,7 @@ def parse_claude_usage(data):
     if "session" not in seen and isinstance(data.get("five_hour"), dict):
         w = data["five_hour"]
         windows.append(_window("session", "5-hour session", w.get("utilization"), w.get("resets_at"), FIVE_H))
-    elif "session" not in seen and "five_hour" in data and data["five_hour"] is None:
-        # Anthropic answers five_hour: null (and no session limit) while no 5-hour session is running.
-        windows.insert(0, _idle_window("session", "5-hour session", FIVE_H))
+    no_session = "session" not in seen and "five_hour" in data and data["five_hour"] is None
     if "weekly" not in seen and isinstance(data.get("seven_day"), dict):
         w = data["seven_day"]
         windows.append(_window("weekly", "Weekly (all models)", w.get("utilization"), w.get("resets_at"), WEEK))
@@ -132,6 +130,10 @@ def parse_claude_usage(data):
                 w["pool"] = name
                 windows.append(w)
     metrics, notes, balances = {}, [], []
+    if no_session:
+        # five_hour: null with no session limit. Seen 2026-11-26 during heavy use, with claude.ai
+        # showing no 5-hour usage either, so it isn't an idle window: say so instead of drawing 0%.
+        notes.append("Anthropic isn't reporting a 5-hour limit for this account right now.")
     extra = rec(data.get("extra_usage"))
     spend = rec(data.get("spend"))
     used_m = rec(spend.get("used"))
