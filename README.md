@@ -166,3 +166,9 @@ Tested on Python 3.7 and 3.11 (incl. an emulated ARMv6 Pi 1 userspace) and 3.13.
 * **Never run two copies against the same `secrets.json`** (e.g. a test copy on your PC and the Pi with
   copied data): both would refresh the same rotating Claude/ChatGPT tokens and log each other out. Give
   each install its own logins.
+
+## Licence
+
+Free for personal and other noncommercial use under the
+[PolyForm Noncommercial License 1.0.0](LICENSE.md). Commercial use, including hosting it as a service
+for others, needs a separate licence: contact [@mhfarrell](https://github.com/mhfarrell) on GitHub.
